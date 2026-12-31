@@ -5,6 +5,7 @@ Select text in a rendered Markdown diff, write a comment beneath it, and publish
 
 https://github.com/user-attachments/assets/5fc70416-2244-4af6-8469-163f23dd22e0
 
+When GitHub announces new commits in **Files changed**, choose **Refresh Markdown** beside its usual refresh action to update just the document in view. Margink keeps a nearby passage in place and puts a small blue dot beside blocks added or edited since the previous display. Finish any open comment in that file before refreshing.
 
 The specifications live in [docs/](docs/README.md).
 

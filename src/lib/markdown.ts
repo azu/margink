@@ -2,6 +2,11 @@ import DOMPurify from "dompurify";
 import { Marked } from "marked";
 import { DIAGRAM_ATTRIBUTE } from "./rendered";
 
+/** Whether a path is a Markdown file, by the extensions GitHub renders as Markdown. */
+export function isMarkdownPath(path: string): boolean {
+  return /\.(md|markdown|mdown|mkdn|mkd|mdwn|mdtxt|mdtext)$/i.test(path);
+}
+
 /** Where a Markdown file lives, so its relative links and images can be resolved. */
 export interface MarkdownLocation {
   owner: string;
