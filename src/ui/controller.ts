@@ -4,11 +4,12 @@ import { buildSourceIndex, type SourceIndex } from "../lib/normalize";
 import { blockRange, insertAfterBlock, insertBeneathLine, lineBlockAt, renderedSide, SELECTORS, sideOfBlock, sideOfRange } from "../lib/rendered";
 import { RESOLVE_MESSAGES, resolveSelection } from "../lib/resolve";
 import { DEFAULT_CHORD, isMacPlatform } from "../lib/shortcut";
-import { loadComparison, sha256Hex, type Comparison, type FetchLike } from "../github/comparison";
+import { findFilePath, loadComparison, type Comparison, type FetchLike } from "../github/comparison";
 import { deleteComment, publishComment, updateComment, type Delivery, type LineTarget, type PostedComment } from "../github/publish";
 import { parsePullUrl, pullPath, type PullRef } from "../github/pull";
 import { loadSourceLines } from "../github/source";
-import { renderMarkdown } from "../lib/markdown";
+import { isMarkdownPath, renderMarkdown } from "../lib/markdown";
+import { MarkdownRefresh, REFRESH_STYLE } from "./refresh";
 import { AddButton } from "./add-button";
 import { RenderFallback } from "./render-fallback";
 import { CommentBox, UI_ATTRIBUTE } from "./comment-box";
@@ -50,7 +51,7 @@ interface Draft {
 
 /** Wires selection, resolution, the comment box, and publication together. */
 export class Controller {
-  private readonly posted: Range[] = [];
+  private posted: Range[] = [];
   /** Every open composer, so several comments can be written at once. */
   private readonly drafts = new Set<Draft>();
   /** The composer opened last; only it can be hidden (armed) or blank. */
@@ -61,6 +62,7 @@ export class Controller {
   private readonly mac: boolean;
   private readonly addButton: AddButton;
   private readonly renderFallback: RenderFallback;
+  private readonly refresh: MarkdownRefresh;
 
   constructor(
     private readonly doc: Document,
@@ -69,13 +71,21 @@ export class Controller {
     this.mac = isMacPlatform(doc.defaultView?.navigator.platform ?? "");
     this.addButton = new AddButton(doc, (block, root) => this.startBlockDraft(block, root));
     this.renderFallback = new RenderFallback(doc, (notice) => this.renderFile(notice), () => parsePullUrl(doc.location.href) !== null);
+    this.refresh = new MarkdownRefresh(doc, fetchFn, (pull, oid, path) => this.renderSource(pull, oid, path), () => {
+      this.addButton.reposition();
+      this.posted = this.posted.filter((range) => !range.collapsed && range.startContainer.isConnected);
+      this.paintHighlights();
+    }, () => {
+      this.comparison = null;
+    });
   }
 
   start(): void {
     const style = this.doc.createElement("style");
     style.setAttribute(UI_ATTRIBUTE, "style");
-    style.textContent = PAGE_STYLE;
+    style.textContent = PAGE_STYLE + REFRESH_STYLE;
     this.doc.head.append(style);
+    this.refresh.start();
     // When a selection is finished, an invisible composer takes focus, so the
     // next key types into it (through the IME when one is active) instead of
     // reaching GitHub's single-key shortcuts.
@@ -114,8 +124,12 @@ export class Controller {
     const path = await findFilePath(notice, comparison);
     if (!path) throw new Error("Margink could not tell which file this is.");
     if (!isMarkdownPath(path)) throw new Error("Margink renders only Markdown files.");
-    const lines = await this.loadLines(pull, comparison.headOid, path);
-    return renderMarkdown(lines.join("\n"), { owner: pull.owner, repo: pull.repo, oid: comparison.headOid, path }, this.doc);
+    return this.renderSource(pull, comparison.headOid, path);
+  }
+
+  private async renderSource(pull: PullRef, oid: string, path: string): Promise<DocumentFragment> {
+    const lines = await this.loadLines(pull, oid, path);
+    return renderMarkdown(lines.join("\n"), { owner: pull.owner, repo: pull.repo, oid, path }, this.doc);
   }
 
   private onHover(target: EventTarget | null): void {
@@ -279,7 +293,7 @@ export class Controller {
         box.setUnavailable(RESOLVE_MESSAGES["mixed-versions"]);
         return;
       }
-      const comparison = await this.loadComparison(pull);
+      const comparison = this.refresh.comparisonFor(root) ?? await this.loadComparison(pull);
       const path = await findFilePath(root, comparison);
       if (!path) {
         box.setUnavailable("Margink could not tell which file this text belongs to.");
@@ -439,7 +453,7 @@ export class Controller {
   private loadComparison(pull: PullRef): Promise<Comparison> {
     const key = pullPath(pull);
     if (this.comparison?.key !== key) {
-      const value = loadComparison(pull, this.doc, this.fetchFn);
+      const value = loadComparison(pull, this.doc, this.fetchFn, this.refresh.outdated);
       value.catch(() => {
         if (this.comparison?.value === value) this.comparison = null;
       });
@@ -471,11 +485,6 @@ export class Controller {
   }
 }
 
-/** Whether a path is a Markdown file, by the extensions GitHub renders as Markdown. */
-export function isMarkdownPath(path: string): boolean {
-  return /\.(md|markdown|mdown|mkdn|mkd|mdwn|mdtxt|mdtext)$/i.test(path);
-}
-
 /** The signed-in viewer's avatar, from the login GitHub puts in the page. */
 export function viewerAvatarUrl(doc: Document): string | null {
   const login = doc.querySelector<HTMLMetaElement>('meta[name="user-login"]')?.content;
@@ -502,21 +511,3 @@ export function shortTarget(target: LineTarget): string {
   const lines = target.startLine === target.endLine ? `L${target.startLine}` : `L${target.startLine}–${target.endLine}`;
   return `${name} ${lines}${target.side === "base" ? " (before)" : ""}`;
 }
-
-/** Find the changed file a rendered root belongs to. */
-export async function findFilePath(root: Element, comparison: Comparison): Promise<string | null> {
-  for (let el: Element | null = root; el; el = el.parentElement) {
-    const attr = el.getAttribute("data-tagsearch-path") ?? el.getAttribute("data-path") ?? el.getAttribute("data-file-path");
-    if (attr) return attr;
-    if (el.id.startsWith("diff-")) {
-      const digest = el.id.slice("diff-".length);
-      const known = comparison.pathsByDigest.get(digest);
-      if (known) return known;
-      for (const path of comparison.pathsByDigest.values()) {
-        if ((await sha256Hex(path)) === digest) return path;
-      }
-    }
-  }
-  return null;
-}
-

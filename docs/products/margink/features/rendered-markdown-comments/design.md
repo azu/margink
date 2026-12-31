@@ -82,6 +82,18 @@ The recording also mirrors each comment, while it is typed, into a list that sho
 The card uses GitHub's Primer color variables when the page defines them.
 It is an inline-block element, so GitHub's insertion and deletion underlines do not spread into it when it sits inside a changed paragraph.
 
+### Refreshing one rendered file
+
+On a full PR files view, observe GitHub's update notice and the lazily mounted prose. Offer **Refresh Markdown** beside the native Reload or Refresh control only for Markdown. Exclude session alerts and controls in file or comment content. Keep the native control for bringing the rest of the page up to date.
+
+On click, identify the visible file by path or diff digest. Fetch a fresh comparison without falling back to embedded page data, then request GitHub's rich diff at that head. Parse the returned Markdown in an inert document and limit the inserted content to safe document markup. For a document originally rendered by Margink, read the source at that head and use the same sanitized Markdown renderer again. Keep the surrounding file and its controls. Check the route, original rendered content and unfinished comments, including edits to posted comments, again before committing the replacement. Show failures beside the button and allow a retry.
+
+Compare the old and new blocks in reading order, excluding Margink UI and matching repeated blocks separately. GitHub's insertion markup alone would also mark earlier commits. Mark unmatched new blocks with decorative dots that leave text selection and the add button intact. Just before replacement, measure a visible matching block, preferring one near the middle of the viewport. Correct its vertical displacement in the scrolling container afterward. Fall back to a nearby match or the old scroll offset if the text disappeared.
+
+Keep matching disclosures open or closed and open any ancestors of the reading position. If an image above it loads late, correct the position again only while the reader has stayed in place.
+
+Associate the new comparison with the refreshed content only. Other files still show the page's comparison, and source indexes remain keyed by commit and path. While the notice is present, use the cached or embedded comparison for those files and refuse to guess a missing version. Clear the page cache on native refresh or navigation. Never retarget an unfinished comment. Collect finished cards in a disclosure below the document so the links remain accessible without guessing new targets.
+
 ### Resolving a selection to a source location
 
 The rendered diff has no line attributes, so the location must be derived from the source text.
@@ -240,6 +252,7 @@ All requests go to `https://github.com` from the content script with the page's 
 These are the endpoints GitHub's own pull request UI uses; they are not part of GitHub's documented API.
 
 - **Route data.** `GET /{owner}/{repo}/pull/{number}/changes` (or `/files`) with `Accept: application/json` returns the base and head commits, file summaries, and review threads.
+- **Rendered Markdown.** `GET /{owner}/{repo}/pull/{number}/page_data/rich_diff?path={path}&range={headOid}` returns the rendered diff in `proseDiffHtml`. A missing or unrecognized document leaves the existing view intact.
 - **Source text.** `GET /{owner}/{repo}/raw/{commit}/{path}` returns the file's text, possibly through a redirect to GitHub's raw content host.
   If that response cannot be read, `GET /{owner}/{repo}/blob/{commit}/{path}` returns the file page, whose embedded data contains the source lines.
   The parser searches the embedded data for the source lines rather than relying on one fixed path, because GitHub has moved it before.

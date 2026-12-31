@@ -14,6 +14,8 @@ The starting point is a GitHub pull request containing Markdown changes, viewed 
 
 The reviewer uses their existing GitHub sign-in. They do not need to create or enter a separate access token for the extension.
 
+When GitHub announces new changes, the reviewer can refresh the rendered Markdown file they are reading and see what changed since their last view.
+
 ### Out of scope
 
 This feature does not edit or commit the document being reviewed. A comment this extension posted can be edited or deleted in place while its card is on the page; replies, editing or deleting other comments, resolving threads, and submitting an overall review use GitHub's standard UI. It does not add a separate review service or require the repository to adopt a new document format. Selecting a cross-browser development toolkit belongs in Design; Firefox release support is not yet committed.
@@ -73,6 +75,30 @@ Scenario: When the comment is empty, confirming it does not create a comment
 - Given: The comment input contains no text other than whitespace.
 - When: The reviewer attempts to confirm the comment.
 - Then: No GitHub comment or collected item is created, and the input remains available.
+
+### Keep reading when new commits arrive
+
+As a reviewer, I want to bring the document up to date without losing my place or rereading the entire pull request.
+
+**Acceptance criteria:**
+
+Scenario: When a new commit changes the text above the reader, the same passage stays in view
+
+- Given: GitHub offers to refresh the pull request and the reviewer is reading rendered Markdown.
+- When: The reviewer chooses to refresh Markdown beside GitHub's normal action.
+- Then: Only the current rendered file updates. A surviving passage stays at the same screen height within scrolling limits. New comments on the refreshed text refer to its new version.
+
+Scenario: When a passage changes again, only the latest changes have dots
+
+- Given: The rendered file already includes changes from earlier commits.
+- When: The reviewer refreshes Markdown.
+- Then: A small dot appears on the left of each added or edited block relative to the previous display. Unchanged blocks have no dot, even if GitHub marks them as additions.
+
+Scenario: When a refresh cannot safely finish, the old document remains readable
+
+- Given: GitHub cannot supply the current file, or it contains an unfinished comment.
+- When: The reviewer requests a Markdown refresh.
+- Then: The displayed text, marks and draft survive, the reviewer sees why the refresh did not finish and can retry, and the page does not reload.
 
 ### Comment on source diffs the same way
 
@@ -281,6 +307,22 @@ Each such notice on a pull request page, including files loaded after the page, 
 #### Exceptional behavior
 
 If the file is not Markdown, cannot be identified, or its source cannot be read, show the reason and render nothing. Active content in the file, such as scripts and event handlers, must never run on the page.
+
+### Refresh the current rendered Markdown
+
+**Overview:** Offer a manual Markdown refresh alongside the pull request update notice. Keep GitHub's action available and leave other notices alone.
+
+**Input:** The rendered file in view, its reading position and the latest comparison for the pull request.
+
+**Output:** Updated rendered Markdown with dots until its next successful refresh. The rest of the page, including source diffs, stays on its displayed version.
+
+#### Applicable conditions
+
+Use the full pull request comparison. If several documents are visible, choose the one occupying the most vertical space in the viewport. Preserve the position reached while waiting for the update. Compare headings, paragraphs, list items, table rows and code blocks without adding characters to copied text or comment quotations.
+
+#### Exceptional behavior
+
+If the passage disappeared, keep a nearby surviving passage in view where possible. A removed block leaves no dot. Ignore duplicate requests and discard results after navigation or a change of view. Leave a file with an open draft or a comment being sent untouched until the reviewer can retry.
 
 ### Publish or collect the confirmed comment
 
