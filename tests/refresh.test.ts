@@ -213,6 +213,19 @@ describe("refresh in place", () => {
     }
   });
 
+  it("ends a list item's mark where its nested list starts", async () => {
+    const { paintChangedMarks } = await import("../src/ui/refresh");
+    const doc = document.createElement("div");
+    doc.innerHTML = '<article class="markdown-body"><ul><li data-margink-changed="">Prepare<ul><li>Install</li></ul></li></ul></article>';
+    document.body.append(doc);
+    const item = doc.querySelector("li")!;
+    doc.getBoundingClientRect = () => new DOMRect(0, 0, 500, 200);
+    item.getBoundingClientRect = () => new DOMRect(40, 10, 400, 60);
+    item.querySelector("ul")!.getBoundingClientRect = () => new DOMRect(60, 35, 380, 35);
+    paintChangedMarks(doc);
+    expect(doc.querySelector<HTMLElement>('[data-margink-ui="changed-marks"] > div')!.style.height).toBe("25px");
+  });
+
   it("does not reuse stale embedded data on failure, erase earlier marks, or reload on retry", async () => {
     button().click();
     await vi.waitFor(() => expect(marked()).toHaveLength(2));

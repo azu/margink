@@ -52,9 +52,13 @@ export function paintChangedMarks(root: Element): void {
       let block = el;
       while (block.parentElement && block.parentElement !== article) block = block.parentElement;
       const rect = el.getBoundingClientRect();
+      // A list item's box includes its nested list, whose items are marked
+      // on their own; end the mark where the nested list starts.
+      const nested = el.matches("li") ? el.querySelector(":scope > ul, :scope > ol") : null;
+      const bottom = nested ? Math.min(rect.bottom, nested.getBoundingClientRect().top) : rect.bottom;
       const left = block.getBoundingClientRect().left - base.left - LINE_OFFSET;
       const mark = doc.createElement("div");
-      mark.style.cssText = `left:${left}px;top:${rect.top - base.top}px;width:${Math.max(0, right - left)}px;height:${rect.height}px`;
+      mark.style.cssText = `left:${left}px;top:${rect.top - base.top}px;width:${Math.max(0, right - left)}px;height:${Math.max(0, bottom - rect.top)}px`;
       return mark;
     }));
   };
