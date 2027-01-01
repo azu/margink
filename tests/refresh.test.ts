@@ -223,7 +223,13 @@ describe("refresh in place", () => {
     item.getBoundingClientRect = () => new DOMRect(40, 10, 400, 60);
     item.querySelector("ul")!.getBoundingClientRect = () => new DOMRect(60, 35, 380, 35);
     paintChangedMarks(doc);
-    expect(doc.querySelector<HTMLElement>('[data-margink-ui="changed-marks"] > div')!.style.height).toBe("25px");
+    const heights = () => [...doc.querySelectorAll<HTMLElement>('[data-margink-ui="changed-marks"] > div')].map(m => m.style.height);
+    expect(heights()).toEqual(["25px"]);
+    // Text after the nested list is the item's own content too.
+    item.append("Restart");
+    item.getBoundingClientRect = () => new DOMRect(40, 10, 400, 85);
+    paintChangedMarks(doc);
+    expect(heights()).toEqual(["25px", "25px"]);
   });
 
   it("does not reuse stale embedded data on failure, erase earlier marks, or reload on retry", async () => {

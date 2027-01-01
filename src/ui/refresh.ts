@@ -29,6 +29,31 @@ const LINE_OFFSET = 17;
 const DONE_MS = 5000;
 const marksObserver = new WeakMap<Element, ResizeObserver>();
 
+/**
+ * The vertical spans of a block's own content. A list item's box includes its
+ * nested lists, whose items are compared and marked on their own, so mark
+ * only the item's text before, between and after them.
+ */
+function ownSpans(el: Element): [number, number][] {
+  const rect = el.getBoundingClientRect();
+  if (!el.matches("li")) return [[rect.top, rect.bottom]];
+  const spans: [number, number][] = [];
+  let top = rect.top;
+  let content = false;
+  for (const node of el.childNodes) {
+    if (node instanceof Element && node.matches("ul, ol")) {
+      const nested = node.getBoundingClientRect();
+      if (content) spans.push([top, nested.top]);
+      top = nested.bottom;
+      content = false;
+    } else if (node.textContent?.trim() || (node instanceof Element && node.querySelector("img, input"))) {
+      content = true;
+    }
+  }
+  if (content) spans.push([top, rect.bottom]);
+  return spans;
+}
+
 /** Draw the marks for the blocks changed in one file, and keep them in place. */
 export function paintChangedMarks(root: Element): void {
   const doc = root.ownerDocument;
@@ -48,18 +73,15 @@ export function paintChangedMarks(root: Element): void {
   const draw = () => {
     const base = root.getBoundingClientRect();
     const right = article.getBoundingClientRect().right - base.left;
-    layer.replaceChildren(...changed.filter(el => el.isConnected).map((el) => {
+    layer.replaceChildren(...changed.filter(el => el.isConnected).flatMap((el) => {
       let block = el;
       while (block.parentElement && block.parentElement !== article) block = block.parentElement;
-      const rect = el.getBoundingClientRect();
-      // A list item's box includes its nested list, whose items are marked
-      // on their own; end the mark where the nested list starts.
-      const nested = el.matches("li") ? el.querySelector(":scope > ul, :scope > ol") : null;
-      const bottom = nested ? Math.min(rect.bottom, nested.getBoundingClientRect().top) : rect.bottom;
       const left = block.getBoundingClientRect().left - base.left - LINE_OFFSET;
-      const mark = doc.createElement("div");
-      mark.style.cssText = `left:${left}px;top:${rect.top - base.top}px;width:${Math.max(0, right - left)}px;height:${Math.max(0, bottom - rect.top)}px`;
-      return mark;
+      return ownSpans(el).map(([top, bottom]) => {
+        const mark = doc.createElement("div");
+        mark.style.cssText = `left:${left}px;top:${top - base.top}px;width:${Math.max(0, right - left)}px;height:${Math.max(0, bottom - top)}px`;
+        return mark;
+      });
     }));
   };
   draw();
