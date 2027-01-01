@@ -84,7 +84,7 @@ It is an inline-block element, so GitHub's insertion and deletion underlines do 
 
 ### Refreshing one rendered file
 
-On a full PR files view, observe GitHub's update notice and the lazily mounted prose. Offer **Refresh Markdown** beside the native Reload or Refresh control only for Markdown. Exclude session alerts and controls in file or comment content. Keep the native control for bringing the rest of the page up to date.
+On a full PR files view, observe GitHub's update notice and the lazily mounted prose. Offer **Refresh Markdown** beside the native Reload or Refresh control only for Markdown. The React "Files changed" toolbar marks its control with `data-refresh-button-visible="true"` and shows no notice text, so that attribute alone identifies it (and `"false"` means there is no update); other controls need a nearby update notice. Exclude session alerts and controls in file or comment content. Keep the native control for bringing the rest of the page up to date.
 
 On click, identify the visible file by path or diff digest. Fetch a fresh comparison without falling back to embedded page data, then request GitHub's rich diff at that head. Parse the returned Markdown in an inert document and limit the inserted content to safe document markup. For a document originally rendered by Margink, read the source at that head and use the same sanitized Markdown renderer again. Keep the surrounding file and its controls. Check the route, original rendered content and unfinished comments, including edits to posted comments, again before committing the replacement. Show failures beside the button and allow a retry.
 
