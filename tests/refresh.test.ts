@@ -65,6 +65,19 @@ describe("GitHub's pull request update notice", () => {
     expect(fetchFn).not.toHaveBeenCalled();
   });
 
+  it("supports the toolbar's Refresh link, which has no notice text beside it", async () => {
+    document.querySelector("[role=alert]")!.outerHTML = `
+      <section><h2 class="sr-only">Pull request toolbar</h2><div>
+        <a data-component="Button" type="button" data-refresh-button-visible="true" aria-label="Refresh" href="${route}"><span>Refresh</span></a>
+        <span>0 / 5 viewed</span></div></section>`;
+    await vi.waitFor(() => expect(ui()?.host.previousElementSibling?.getAttribute("data-refresh-button-visible")).toBe("true"));
+    document.querySelector("[data-refresh-button-visible]")!.setAttribute("data-refresh-button-visible", "false");
+    await vi.waitFor(() => expect(ui()).toBeFalsy());
+    document.querySelector("[data-refresh-button-visible]")!.setAttribute("data-refresh-button-visible", "true");
+    await vi.waitFor(() => expect(ui()).toBeTruthy());
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
   it("only adds a manual action, leaves GitHub's button alone and handles a replacement notice", async () => {
     expect(button().textContent).toBe("Refresh Markdown");
     const native = vi.fn();

@@ -30,6 +30,10 @@ const NOTICE_TEXT = [
 
 /** Only GitHub's PR update notice, never a sign-in alert or a link in the document. */
 function isUpdateAction(control: Element): boolean {
+  // GitHub's React "Files changed" toolbar marks its update action explicitly
+  // and shows no notice text beside it.
+  const visible = control.getAttribute("data-refresh-button-visible");
+  if (visible !== null) return visible === "true" && !control.closest(IGNORE);
   const labels = [control.getAttribute("aria-label"), control.textContent, control.getAttribute("title")];
   if (!labels.some(s => s && ACTION_LABEL.test(s.trim()))) return false;
   if (control.closest(IGNORE)) return false;
@@ -166,7 +170,7 @@ export class MarkdownRefresh {
         }
       }
       sync(null);
-    }).observe(this.doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "aria-hidden"] });
+    }).observe(this.doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "aria-hidden", "data-refresh-button-visible"] });
   }
 
   comparisonFor(root: Element): Comparison | undefined {
