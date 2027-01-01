@@ -50,13 +50,26 @@ function isUpdateAction(control: Element): boolean {
   return false;
 }
 
-function updateAction(tree: Element): Element | null {
-  const control = tree.closest(CONTROL);
-  if (control && isUpdateAction(control)) return control;
-  for (const el of tree.querySelectorAll(CONTROL)) {
-    if (isUpdateAction(el)) return el;
+/** Layout hides one copy of a toolbar action on each screen size. */
+function isShown(el: Element): boolean {
+  const check = (el as Element & { checkVisibility?: () => boolean }).checkVisibility;
+  // Without layout (as in unit tests), every action counts as shown.
+  return check ? check.call(el) : true;
+}
+
+/**
+ * GitHub renders the toolbar's Refresh link twice and hides one copy with CSS,
+ * so pick the one in view, and fall back to a hidden one only for layouts
+ * that show none.
+ */
+function updateAction(doc: Document): Element | null {
+  let hidden: Element | null = null;
+  for (const el of doc.body.querySelectorAll(CONTROL)) {
+    if (!isUpdateAction(el)) continue;
+    if (isShown(el)) return el;
+    hidden ??= el;
   }
-  return null;
+  return hidden;
 }
 
 function onFilesPage(doc: Document): boolean {
@@ -145,32 +158,35 @@ export class MarkdownRefresh {
       else if (action.nextElementSibling !== this.host) action.after(this.host);
     };
 
-    // Large PRs mount code rows while scrolling. Look for a new notice only
-    // in the changed subtrees, and reuse the action when Markdown loads later.
+    // Check the whole page again after each batch of changes instead of only
+    // the changed nodes: React can replace the toolbar, or remove the button,
+    // in a batch that does not mention the action. Batches come often while
+    // large PRs mount rows, so run at most one check per frame.
     let route = this.doc.location.pathname + this.doc.location.search;
-    let enabled = onFilesPage(this.doc);
-    if (enabled) sync(updateAction(this.doc.body));
-    new MutationObserver((records) => {
+    let pending = false;
+    const check = () => {
+      pending = false;
       const current = this.doc.location.pathname + this.doc.location.search;
       if (current !== route) {
         route = current;
-        enabled = onFilesPage(this.doc);
         nativeRefresh();
-        return sync(enabled ? updateAction(this.doc.body) : null);
       }
-      if (!enabled) return;
-      if (this.action?.isConnected && isUpdateAction(this.action)) return sync(this.action);
-      for (const record of records) {
-        const nodes = record.type === "attributes" ? [record.target] : record.addedNodes;
-        for (const node of nodes) {
-          const tree = node instanceof Element ? node : node.parentElement;
-          if (!tree || !tree.isConnected || tree.closest(IGNORE)) continue;
-          const action = updateAction(tree);
-          if (action) return sync(action);
-        }
-      }
-      sync(null);
-    }).observe(this.doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "aria-hidden", "data-refresh-button-visible"] });
+      sync(onFilesPage(this.doc) ? updateAction(this.doc) : null);
+    };
+    const schedule = () => {
+      if (pending) return;
+      pending = true;
+      const view = this.doc.defaultView;
+      if (view?.requestAnimationFrame) view.requestAnimationFrame(check);
+      else setTimeout(check, 16);
+    };
+    check();
+    new MutationObserver((records) => {
+      // Our own insertion changes the page too; it needs no new check.
+      if (records.every(record => record.target === this.host.parentNode && [...record.addedNodes, ...record.removedNodes].every(node => node === this.host))) return;
+      schedule();
+    }).observe(this.doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "aria-hidden", "class", "data-refresh-button-visible"] });
+    this.doc.defaultView?.addEventListener("resize", schedule, { passive: true });
   }
 
   comparisonFor(root: Element): Comparison | undefined {
