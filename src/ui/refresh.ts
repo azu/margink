@@ -6,18 +6,66 @@ import { isMarkdownPath } from "../lib/markdown";
 import { RENDERED_ATTRIBUTE, SELECTORS } from "../lib/rendered";
 import { UI_ATTRIBUTE } from "./comment-box";
 
-// Put a dot in the margin without inserting text or moving the block. Tables
-// and code blocks clip their overflow, so draw just inside their first cell/line.
+// Mark each block changed by the last refresh with a blue bar touching the
+// right edge of GitHub's green/red line, which stays as it is, and a faint blue
+// background across the block. The marks live in one overlay per file so
+// tables, lists and code blocks need no changes.
 export const REFRESH_STYLE = `
-[data-margink-changed]:not(tr), tr[data-margink-changed] > :first-child { position: relative; }
-[data-margink-changed]:not(tr)::before, tr[data-margink-changed] > :first-child::before {
-  content: ""; position: absolute; pointer-events: none; width: 6px; height: 6px;
-  left: -12px; top: calc(.5lh - 3px); border-radius: 50%; background: var(--fgColor-accent, #0969da);
-}
-li[data-margink-changed]::before { left: -2.6em; }
-tr[data-margink-changed] > :first-child::before { left: 4px; top: calc(50% - 3px); }
-pre[data-margink-changed]::before { left: 4px; top: calc(16px + .5lh - 3px); }
+[data-margink-ui="changed-marks"] { position: absolute; inset: 0; pointer-events: none; z-index: -1; }
+[data-margink-ui="changed-marks"] > div { position: absolute; border-radius: 0 4px 4px 0; background: color-mix(in srgb, var(--fgColor-accent, #4493f8) 12%, transparent); }
+[data-margink-ui="changed-marks"] > div::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--fgColor-accent, #4493f8); }
 `;
+
+function articleOf(root: Element): Element {
+  return root.querySelector("article.markdown-body") ?? root;
+}
+
+/**
+ * Distance from a top-level block to the right edge of GitHub's change line,
+ * measured on github.com (a 4px line about 21px left of the text).
+ */
+const LINE_OFFSET = 17;
+/** How long the result of a refresh stays in the toolbar. */
+const DONE_MS = 5000;
+const marksObserver = new WeakMap<Element, ResizeObserver>();
+
+/** Draw the marks for the blocks changed in one file, and keep them in place. */
+export function paintChangedMarks(root: Element): void {
+  const doc = root.ownerDocument;
+  root.querySelector(':scope > [data-margink-ui="changed-marks"]')?.remove();
+  marksObserver.get(root)?.disconnect();
+  const article = articleOf(root);
+  const changed = [...article.querySelectorAll("[data-margink-changed]")];
+  if (!changed.length) return;
+  const layer = doc.createElement("div");
+  layer.setAttribute(UI_ATTRIBUTE, "changed-marks");
+  const view = doc.defaultView;
+  // Sit behind the text but above the file's own background.
+  const style = (root as HTMLElement).style;
+  if (view && view.getComputedStyle(root).position === "static") style.position = "relative";
+  style.isolation = "isolate";
+  root.append(layer);
+  const draw = () => {
+    const base = root.getBoundingClientRect();
+    const right = article.getBoundingClientRect().right - base.left;
+    layer.replaceChildren(...changed.filter(el => el.isConnected).map((el) => {
+      let block = el;
+      while (block.parentElement && block.parentElement !== article) block = block.parentElement;
+      const rect = el.getBoundingClientRect();
+      const left = block.getBoundingClientRect().left - base.left - LINE_OFFSET;
+      const mark = doc.createElement("div");
+      mark.style.cssText = `left:${left}px;top:${rect.top - base.top}px;width:${Math.max(0, right - left)}px;height:${rect.height}px`;
+      return mark;
+    }));
+  };
+  draw();
+  const Observer = view?.ResizeObserver;
+  if (Observer) {
+    const observer = new Observer(draw);
+    observer.observe(article);
+    marksObserver.set(root, observer);
+  }
+}
 
 const CONTROL = "button, a, [role=button]";
 const IGNORE = `.js-stale-session-flash, .stale-session-flash, .markdown-body, .comment-body, .diff-table, [data-diff-anchor], [${UI_ATTRIBUTE}], [hidden], [aria-hidden=true]`;
@@ -99,7 +147,6 @@ function readingFile(doc: Document): Element | undefined {
   return best;
 }
 
-const articleOf = (root: Element) => root.querySelector("article.markdown-body") ?? root;
 
 export class MarkdownRefresh {
   private readonly versions = new WeakMap<Element, Comparison>();
@@ -109,6 +156,10 @@ export class MarkdownRefresh {
 
   private action: Element | null = null;
   private revision = 0;
+  /** Documents already brought up to date since GitHub last offered an update. */
+  private fresh = new WeakSet<Element>();
+  private doneTimer: ReturnType<typeof setTimeout> | undefined;
+  private scheduleSync: () => void = () => {};
 
   constructor(
     private readonly doc: Document,
@@ -128,6 +179,8 @@ export class MarkdownRefresh {
       button:hover { background: var(--button-default-bgColor-hover, #eff2f5); }
       button:disabled { opacity: .65; cursor: progress; }
       [role=status]:empty { display: none; }
+      :host([data-state=done]) button { display: none; }
+      :host([data-state=done]) [role=status]::before { content: "✓ "; color: var(--fgColor-success, #1a7f37); }
     </style><button type="button" title="Update only the rendered Markdown file in view">Refresh Markdown</button><span role="status"></span>`;
     this.button = shadow.querySelector("button")!;
     this.status = shadow.querySelector("[role=status]")!;
@@ -144,18 +197,26 @@ export class MarkdownRefresh {
   start(): void {
     const nativeRefresh = () => {
       this.revision++;
+      this.fresh = new WeakSet();
       this.onNativeRefresh();
     };
     const sync = (action: Element | null) => {
       if (action !== this.action) {
+        // GitHub offers a new update: every file may be behind again.
+        if (!this.action && action) this.fresh = new WeakSet();
         this.action?.removeEventListener("click", nativeRefresh, true);
         this.action = action;
         this.revision++;
         action?.addEventListener("click", nativeRefresh, true);
         this.status.textContent = "";
       }
-      if (!action || !renderedFiles(this.doc).length) this.host.remove();
-      else if (action.nextElementSibling !== this.host) action.after(this.host);
+      if (!action || !renderedFiles(this.doc).length) return this.host.remove();
+      if (action.nextElementSibling !== this.host) action.after(this.host);
+      // Offer the button only while the file in view may be behind; keep the
+      // result of the last refresh in view until it fades.
+      const root = readingFile(this.doc);
+      const upToDate = !!root && this.fresh.has(articleOf(root));
+      this.host.style.display = upToDate && this.host.dataset.state !== "done" ? "none" : "";
     };
 
     // Check the whole page again after each batch of changes instead of only
@@ -187,6 +248,20 @@ export class MarkdownRefresh {
       schedule();
     }).observe(this.doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "aria-hidden", "class", "data-refresh-button-visible"] });
     this.doc.defaultView?.addEventListener("resize", schedule, { passive: true });
+    // Scrolling to another file decides whether the button is offered.
+    this.doc.addEventListener("scroll", schedule, { passive: true, capture: true });
+    this.scheduleSync = schedule;
+  }
+
+  /** Show the result briefly in place of the button, then hide both. */
+  private showDone(): void {
+    clearTimeout(this.doneTimer);
+    this.host.dataset.state = "done";
+    this.doneTimer = setTimeout(() => {
+      delete this.host.dataset.state;
+      this.status.textContent = "";
+      this.scheduleSync();
+    }, DONE_MS);
   }
 
   comparisonFor(root: Element): Comparison | undefined {
@@ -211,6 +286,8 @@ export class MarkdownRefresh {
       [...root.querySelectorAll('[data-margink-ui="posted-comment"]')].some(card =>
         card.shadowRoot?.querySelector("[data-editing], textarea[readonly]"));
     const wait = "Finish the open comment in this file, then try again.";
+    clearTimeout(this.doneTimer);
+    delete this.host.dataset.state;
     button.disabled = true;
     status.textContent = "Updating…";
     try {
@@ -241,9 +318,12 @@ export class MarkdownRefresh {
       if (current === root) root.replaceChildren(next);
       else current.replaceWith(next);
       this.versions.set(next, comparison);
+      this.fresh.add(next);
       const count = next.querySelectorAll("[data-margink-changed]").length;
       status.textContent = count ? `Updated · ${count} changed ${count === 1 ? "block" : "blocks"}` : "Markdown up to date";
+      this.showDone();
       restore();
+      paintChangedMarks(root);
       this.onReplaced();
     } catch (error) {
       if (stillCurrent()) status.textContent = error instanceof Error ? error.message : "Markdown refresh failed. Try again.";

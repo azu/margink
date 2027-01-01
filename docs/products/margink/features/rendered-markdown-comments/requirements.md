@@ -88,11 +88,17 @@ Scenario: When a new commit changes the text above the reader, the same passage 
 - When: The reviewer chooses to refresh Markdown beside GitHub's normal action.
 - Then: Only the current rendered file updates. A surviving passage stays at the same screen height within scrolling limits. New comments on the refreshed text refer to its new version.
 
-Scenario: When a passage changes again, only the latest changes have dots
+Scenario: When a passage changes again, only the latest changes are marked
 
 - Given: The rendered file already includes changes from earlier commits.
 - When: The reviewer refreshes Markdown.
-- Then: A small dot appears on the left of each added or edited block relative to the previous display. Unchanged blocks have no dot, even if GitHub marks them as additions.
+- Then: A blue bar touching the right edge of GitHub's change line, with a faint blue background, marks each added or edited block relative to the previous display, and GitHub's own line stays as it is. Unchanged blocks have no bar, even if GitHub marks them as additions.
+
+Scenario: Once the file in view is up to date, only GitHub's action remains
+
+- Given: The reviewer has refreshed the rendered file in view.
+- When: The refresh finishes.
+- Then: The result replaces the Markdown refresh button for a few seconds and then disappears. The button comes back for a rendered file that has not been refreshed yet, or after GitHub's own refresh or a new update offer. GitHub's action stays, as it updates the other files and comments.
 
 Scenario: When a refresh cannot safely finish, the old document remains readable
 
@@ -314,7 +320,7 @@ If the file is not Markdown, cannot be identified, or its source cannot be read,
 
 **Input:** The rendered file in view, its reading position and the latest comparison for the pull request.
 
-**Output:** Updated rendered Markdown with dots until its next successful refresh. The rest of the page, including source diffs, stays on its displayed version.
+**Output:** Updated rendered Markdown with bars until its next successful refresh. The rest of the page, including source diffs, stays on its displayed version.
 
 #### Applicable conditions
 
@@ -322,7 +328,7 @@ Use the full pull request comparison. If several documents are visible, choose t
 
 #### Exceptional behavior
 
-If the passage disappeared, keep a nearby surviving passage in view where possible. A removed block leaves no dot. Ignore duplicate requests and discard results after navigation or a change of view. Leave a file with an open draft or a comment being sent untouched until the reviewer can retry.
+If the passage disappeared, keep a nearby surviving passage in view where possible. A removed block leaves no bar. Ignore duplicate requests and discard results after navigation or a change of view. Leave a file with an open draft or a comment being sent untouched until the reviewer can retry.
 
 ### Publish or collect the confirmed comment
 
