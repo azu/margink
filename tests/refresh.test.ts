@@ -230,6 +230,19 @@ describe("refresh in place", () => {
     item.getBoundingClientRect = () => new DOMRect(40, 10, 400, 85);
     paintChangedMarks(doc);
     expect(heights()).toEqual(["25px", "25px"]);
+    // A paragraph after the nested list is compared on its own.
+    item.lastChild!.remove();
+    item.insertAdjacentHTML("beforeend", "<p>Restart</p>");
+    item.querySelector("p")!.getBoundingClientRect = () => new DOMRect(60, 70, 380, 25);
+    paintChangedMarks(doc);
+    expect(heights()).toEqual(["25px"]);
+    // An item holding only an image or a checkbox is still marked.
+    for (const html of ['<img src="new.png" alt="">', '<input type="checkbox" disabled>']) {
+      item.innerHTML = html;
+      item.getBoundingClientRect = () => new DOMRect(40, 10, 400, 30);
+      paintChangedMarks(doc);
+      expect(heights()).toEqual(["30px"]);
+    }
   });
 
   it("does not reuse stale embedded data on failure, erase earlier marks, or reload on retry", async () => {
