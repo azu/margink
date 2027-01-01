@@ -436,6 +436,34 @@ assert.equal(await tab.locator("#diff-0f00 > .notice").evaluate((n) => n.hasAttr
 assert.equal(await tab.locator("p.quoted + [data-margink-ui]").count(), 0, "the notice's words quoted in content are ignored");
 assert.equal(await unsupported.locator('[data-margink-ui="render-bar"]').isHidden(), true, "no extra control above the rendered file");
 
+// 13. GitHub's React toolbar renders its Refresh link twice and hides one copy
+//     per screen size. "Refresh Markdown" goes beside the copy in view, and
+//     comes back when React replaces the toolbar.
+const toolbar = `<section class="pr-toolbar"><h2 style="display: none">Pull request toolbar</h2>
+  <div style="display: none"><a data-component="Button" data-refresh-button-visible="true" aria-label="Refresh" href="/o/r/pull/1/changes"><span>Refresh</span></a></div>
+  <div><a class="shown-refresh" data-component="Button" data-refresh-button-visible="true" aria-label="Refresh" href="/o/r/pull/1/changes"><span>Refresh</span></a><span>0 / 5 viewed</span></div></section>`;
+await tab.evaluate((html) => document.body.insertAdjacentHTML("afterbegin", html), toolbar);
+const refreshButton = tab.locator('[data-margink-ui="refresh"]');
+await refreshButton.waitFor({ state: "visible", timeout: 5000 });
+assert.equal(await refreshButton.evaluate((host) => host.previousElementSibling?.classList.contains("shown-refresh")), true, "beside the Refresh link in view");
+await tab.evaluate(() => document.querySelector(".pr-toolbar").remove());
+await tab.waitForTimeout(100);
+assert.equal(await refreshButton.count(), 0, "gone with GitHub's Refresh");
+await tab.evaluate((html) => document.body.insertAdjacentHTML("afterbegin", html), toolbar);
+await refreshButton.waitFor({ state: "visible", timeout: 5000 });
+await tab.evaluate(() => {
+  // React swaps the visible copy for a new element, while only an unrelated
+  // row elsewhere changes in the same batch.
+  const link = document.querySelector(".shown-refresh");
+  const host = link.nextElementSibling;
+  link.replaceWith(link.cloneNode(true));
+  host.remove();
+  document.body.append(document.createElement("span"));
+});
+await refreshButton.waitFor({ state: "visible", timeout: 5000 });
+assert.equal(await tab.locator('[data-margink-ui="refresh"]').count(), 1);
+await tab.evaluate(() => document.querySelector(".pr-toolbar").remove());
+
 if (process.env.SCREENSHOT_CODE) await tab.locator("#diff-c0de").screenshot({ path: process.env.SCREENSHOT_CODE });
 await tab.screenshot({ path: process.env.SCREENSHOT ?? join(tmpdir(), "margink-e2e.png") });
 if (process.env.SCREENSHOT_DARK) {
