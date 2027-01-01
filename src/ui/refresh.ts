@@ -3,7 +3,7 @@ import { parsePullUrl, type PullRef } from "../github/pull";
 import { loadRichDiff } from "../github/rich-diff";
 import { prepareRefresh } from "../lib/refresh-blocks";
 import { isMarkdownPath } from "../lib/markdown";
-import { RENDERED_ATTRIBUTE, SELECTORS } from "../lib/rendered";
+import { LINE_BLOCKS, RENDERED_ATTRIBUTE, SELECTORS } from "../lib/rendered";
 import { UI_ATTRIBUTE } from "./comment-box";
 
 // Mark each block changed by the last refresh with a blue bar touching the
@@ -29,10 +29,20 @@ const LINE_OFFSET = 17;
 const DONE_MS = 5000;
 const marksObserver = new WeakMap<Element, ResizeObserver>();
 
+/** Whether a child holds only blocks that the refresh compares on their own. */
+function comparedApart(el: Element): boolean {
+  if (el.matches(LINE_BLOCKS)) return true;
+  if (!el.querySelector(LINE_BLOCKS)) return false;
+  const own = (node: Node): boolean => node instanceof Element
+    ? !node.matches(LINE_BLOCKS) && (node.matches("img, input") || [...node.childNodes].some(own))
+    : !!node.textContent?.trim();
+  return ![...el.childNodes].some(own);
+}
+
 /**
  * The vertical spans of a block's own content. A list item's box includes its
- * nested lists, whose items are compared and marked on their own, so mark
- * only the item's text before, between and after them.
+ * nested lists and paragraphs, which are compared and marked on their own, so
+ * mark only the item's own content before, between and after them.
  */
 function ownSpans(el: Element): [number, number][] {
   const rect = el.getBoundingClientRect();
@@ -41,12 +51,12 @@ function ownSpans(el: Element): [number, number][] {
   let top = rect.top;
   let content = false;
   for (const node of el.childNodes) {
-    if (node instanceof Element && node.matches("ul, ol")) {
+    if (node instanceof Element && comparedApart(node)) {
       const nested = node.getBoundingClientRect();
       if (content) spans.push([top, nested.top]);
       top = nested.bottom;
       content = false;
-    } else if (node.textContent?.trim() || (node instanceof Element && node.querySelector("img, input"))) {
+    } else if (node.textContent?.trim() || (node instanceof Element && (node.matches("img, input") || node.querySelector("img, input")))) {
       content = true;
     }
   }
