@@ -236,6 +236,12 @@ describe("refresh in place", () => {
     item.querySelector("p")!.getBoundingClientRect = () => new DOMRect(60, 70, 380, 25);
     paintChangedMarks(doc);
     expect(heights()).toEqual(["25px"]);
+    // A quotation with its own text belongs to the item, as in the comparison.
+    item.innerHTML = "<blockquote>New step</blockquote>";
+    item.getBoundingClientRect = () => new DOMRect(40, 10, 400, 30);
+    item.querySelector("blockquote")!.getBoundingClientRect = () => new DOMRect(60, 10, 380, 30);
+    paintChangedMarks(doc);
+    expect(heights()).toEqual(["30px"]);
     // An item holding only an image or a checkbox is still marked.
     for (const html of ['<img src="new.png" alt="">', '<input type="checkbox" disabled>']) {
       item.innerHTML = html;
