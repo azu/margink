@@ -202,8 +202,9 @@ export class MarkdownRefresh {
     };
     const sync = (action: Element | null) => {
       if (action !== this.action) {
-        // GitHub offers a new update: every file may be behind again.
-        if (!this.action && action) this.fresh = new WeakSet();
+        // GitHub offers an update, or re-renders its Refresh control, as it may
+        // for newer commits: every file may be behind again.
+        if (action) this.fresh = new WeakSet();
         this.action?.removeEventListener("click", nativeRefresh, true);
         this.action = action;
         this.revision++;

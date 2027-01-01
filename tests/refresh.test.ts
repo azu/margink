@@ -196,6 +196,14 @@ describe("refresh in place", () => {
       root.getBoundingClientRect = () => new DOMRect(10, -120, 500, 1400);
       document.dispatchEvent(new Event("scroll"));
       await vi.waitFor(() => expect(host().style.display).toBe("none"));
+      // GitHub re-renders its Refresh control, as it may for newer commits.
+      const reload = document.querySelector("#reload")!;
+      reload.replaceWith(reload.cloneNode(true));
+      await vi.waitFor(() => expect(host().style.display).toBe(""));
+      button().click();
+      await vi.waitFor(() => expect(message()).toBe("Markdown up to date"));
+      vi.advanceTimersByTime(5000);
+      await vi.waitFor(() => expect(host().style.display).toBe("none"));
       // GitHub's own refresh makes every file a candidate again.
       document.querySelector<HTMLElement>("#reload")!.click();
       document.dispatchEvent(new Event("scroll"));

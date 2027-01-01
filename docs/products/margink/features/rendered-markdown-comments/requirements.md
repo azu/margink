@@ -98,7 +98,7 @@ Scenario: Once the file in view is up to date, only GitHub's action remains
 
 - Given: The reviewer has refreshed the rendered file in view.
 - When: The refresh finishes.
-- Then: The result replaces the Markdown refresh button for a few seconds and then disappears. The button comes back for a rendered file that has not been refreshed yet, or after GitHub's own refresh or a new update offer. GitHub's action stays, as it updates the other files and comments.
+- Then: The result replaces the Markdown refresh button for a few seconds and then disappears. The button comes back for a rendered file that has not been refreshed yet, or after GitHub's own refresh, a new update offer, or GitHub re-rendering its action. GitHub's action stays, as it updates the other files and comments.
 
 Scenario: When a refresh cannot safely finish, the old document remains readable
 
