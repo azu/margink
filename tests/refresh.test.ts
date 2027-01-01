@@ -177,6 +177,42 @@ describe("refresh in place", () => {
     expect(marked()).toEqual([]);
   });
 
+  it("marks changed blocks, shows the result in place of the button, then offers it only for a file still behind", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const host = () => document.querySelector<HTMLElement>('[data-margink-ui="refresh"]')!;
+      button().click();
+      await vi.waitFor(() => expect(message()).toContain("Updated · 2 changed blocks"));
+      expect(root.querySelectorAll('[data-margink-ui="changed-marks"] > div')).toHaveLength(2);
+      expect(host().dataset.state).toBe("done");
+      expect(host().style.display).toBe("");
+      vi.advanceTimersByTime(5000);
+      await vi.waitFor(() => expect(host().style.display).toBe("none"));
+      expect(message()).toBe("");
+      // Another Markdown file, not refreshed yet, comes into view.
+      root.getBoundingClientRect = () => new DOMRect(10, -2000, 500, 100);
+      document.dispatchEvent(new Event("scroll"));
+      await vi.waitFor(() => expect(host().style.display).toBe(""));
+      root.getBoundingClientRect = () => new DOMRect(10, -120, 500, 1400);
+      document.dispatchEvent(new Event("scroll"));
+      await vi.waitFor(() => expect(host().style.display).toBe("none"));
+      // GitHub re-renders its Refresh control, as it may for newer commits.
+      const reload = document.querySelector("#reload")!;
+      reload.replaceWith(reload.cloneNode(true));
+      await vi.waitFor(() => expect(host().style.display).toBe(""));
+      button().click();
+      await vi.waitFor(() => expect(message()).toBe("Markdown up to date"));
+      vi.advanceTimersByTime(5000);
+      await vi.waitFor(() => expect(host().style.display).toBe("none"));
+      // GitHub's own refresh makes every file a candidate again.
+      document.querySelector<HTMLElement>("#reload")!.click();
+      document.dispatchEvent(new Event("scroll"));
+      await vi.waitFor(() => expect(host().style.display).toBe(""));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("does not reuse stale embedded data on failure, erase earlier marks, or reload on retry", async () => {
     button().click();
     await vi.waitFor(() => expect(marked()).toHaveLength(2));
